@@ -36,7 +36,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 # =========================
 COPY . .
 
-# Install the CCDP package in editable mode
+# Install the RSGE package in editable mode
 RUN pip install --no-cache-dir -e .
 
 # =========================

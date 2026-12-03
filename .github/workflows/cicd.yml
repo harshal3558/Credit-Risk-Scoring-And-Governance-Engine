@@ -1,4 +1,4 @@
-name: CI/CD — Credit Card Default Prediction
+name: CI/CD — Credit Risk Scoring & Governance Engine (RSGE)
 
 on:
   push:
@@ -83,5 +83,5 @@ jobs:
         cache-from: type=gha
         cache-to: type=gha,mode=max
         tags: |
-          ${{ secrets.DOCKER_USERNAME }}/ccdp-flask-ml-app:latest
-          ${{ secrets.DOCKER_USERNAME }}/ccdp-flask-ml-app:${{ github.sha }}
+          ${{ secrets.DOCKER_USERNAME }}/rsge-flask-ml-app:latest
+          ${{ secrets.DOCKER_USERNAME }}/rsge-flask-ml-app:${{ github.sha }}

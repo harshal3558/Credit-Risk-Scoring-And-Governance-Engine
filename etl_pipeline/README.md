@@ -1,4 +1,4 @@
-# Credit Card Default Prediction (CCDP) ETL Pipeline
+# Credit Risk Scoring & Governance Engine (RSGE) — ETL Pipeline
 
 ## Overview
 An enterprise-grade **Extract, Transform, Load (ETL)** pipeline orchestrated using **Apache Airflow Directed Acyclic Graphs (DAGs)** (TaskFlow API) and a **Standalone Local Execution Runner** for the **Credit Card Default Prediction Dataset**.

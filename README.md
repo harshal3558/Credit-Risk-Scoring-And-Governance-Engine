@@ -1,4 +1,4 @@
-﻿# Credit Card Default Prediction System (CCDP)
+# Credit Risk Scoring & Governance Engine (RSGE)
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Flask](https://img.shields.io/badge/Flask-3.0%2B-000000?style=for-the-badge&logo=flask&logoColor=white)
@@ -8,7 +8,7 @@
 ![MLflow](https://img.shields.io/badge/MLflow-0194E2?style=for-the-badge&logo=mlflow&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
 
-An end-to-end enterprise Machine Learning solution designed to predict the probability of a client defaulting on their credit card payment based on customer demographics, bill statement history, and repayment behavior. This project equips financial institutions with risk analytics to assess credit exposure and reduce non-performing loans.
+An end-to-end **Credit Risk Scoring & Governance Engine (RSGE)** featuring leakage-free `train/val/untouched-test` validation, isotonic probability calibration, asymmetric business-cost threshold optimization, algorithmic fairness auditing, PSI/KS drift monitoring, and real-time explainable scoring via Flask and Docker.
 
 ---
 

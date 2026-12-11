@@ -36,6 +36,11 @@ try:
 except ImportError:
     TORCH_AVAILABLE = False
 
+    class _NNStub:
+        Module = object
+
+    nn = _NNStub()
+
 from sklearn.base import BaseEstimator, ClassifierMixin
 
 

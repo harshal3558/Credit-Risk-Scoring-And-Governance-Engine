@@ -71,15 +71,15 @@ class DriftDetector:
             logging.warning("PostgreSQL connection unavailable; returning empty audit frame.")
             return pd.DataFrame()
 
-        query = f"""
+        query = """
         SELECT input_payload, calibrated_pd
         FROM prediction_audit
-        WHERE timestamp >= NOW() - INTERVAL '{int(days)} days';
+        WHERE timestamp >= NOW() - (%s * INTERVAL '1 day');
         """
         conn = psycopg2.connect(conn_str, connect_timeout=5)
         try:
             with conn.cursor() as cur:
-                cur.execute(query)
+                cur.execute(query, (int(days),))
                 rows = cur.fetchall()
             records = []
             for payload, pd_score in rows:

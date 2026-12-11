@@ -1,8 +1,8 @@
 """
-conftest.py — Pytest configuration for the CCDP test suite.
+conftest.py — Pytest configuration for the RSGE test suite.
 
 Ensures:
-  - Project root is on sys.path so `src.CCDP` and `application` are importable.
+  - Project root is on sys.path so `src.RSGE` and `application` are importable.
   - MLflow noise is suppressed in CI.
   - artifacts/model.pkl must exist before tests run (trained by `python main.py`).
 """

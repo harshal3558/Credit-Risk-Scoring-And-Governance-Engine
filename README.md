@@ -73,15 +73,16 @@ flowchart TD
 
 ## Model Performance & Evaluation Results
 
-The models were trained and tuned using **3-fold Cross-Validation** with **GridSearchCV**, evaluated on test set **ROC-AUC** (Receiver Operating Characteristic - Area Under Curve):
+The models were trained and tuned using **3-fold Cross-Validation** with **GridSearchCV** on the 70% training split and benchmarked on the 15% validation split (**Validation ROC-AUC**):
 
-| Model | Hyperparameter Search Space | Test ROC-AUC | Status |
+| Model | Hyperparameter Search Space | Val ROC-AUC | Status |
 | :--- | :--- | :--- | :--- |
-| **Gradient Boosting** | `n_estimators: [100, 200]`, `learning_rate: [0.05, 0.1]`, `max_depth: [4, 6]` | **78.41%** (0.7841) | 🥇 **Best Model (Selected & Deployed)** |
-| **Random Forest** | `n_estimators: [100, 200]`, `max_depth: [10, 20, None]`, `min_samples_leaf: [1, 20]` | **78.24%** (0.7824) | 🥈 Runner-Up |
-| **Logistic Regression** | `C: [0.1, 1.0, 10.0]`, `class_weight: 'balanced'`, `max_iter: 1000` | **76.20%** (0.7620) | Baseline |
+| **Gradient Boosting** | `n_estimators: [100]`, `learning_rate: [0.08, 0.1]`, `max_depth: [4]` | **78.04%** (0.7804) | **Best Model (Selected & Calibrated)** |
+| **Hist Gradient Boosting** | `max_iter: [100, 200]`, `learning_rate: [0.05, 0.1]`, `max_depth: [4, 6]` | **78.02%** (0.7802) | Runner-Up |
+| **Random Forest** | `n_estimators: [150]`, `max_depth: [10, 20]`, `min_samples_leaf: [5, 10]` | **77.78%** (0.7778) | 3rd Place |
+| **Logistic Regression** | `C: [0.1, 1.0, 5.0]`, `class_weight: 'balanced'`, `max_iter: 1000` | **75.44%** (0.7544) | Baseline |
 
-*The top-performing **Gradient Boosting** classifier is automatically serialized to `artifacts/model.pkl` along with the feature transformation preprocessor `artifacts/preprocessor.pkl` for live inference in the Flask web app.*
+*The winning **Gradient Boosting** classifier is wrapped in isotonic `CalibratedClassifierCV` on the validation split and serialized to `artifacts/model.pkl` (`artifacts/calibrated_model.pkl`), alongside `artifacts/preprocessor.pkl`, `artifacts/explainer.pkl`, and `artifacts/model_metadata.json`.*
 
 ---
 
@@ -94,8 +95,8 @@ The models were trained and tuned using **3-fold Cross-Validation** with **GridS
 ### 1. Installation
 ```bash
 # Clone the repository
-git clone https://github.com/harshal3558/CreditCardDefaultPrediction.git
-cd CreditCardDefaultPrediction
+git clone https://github.com/harshal3558/Credit-Risk-Scoring-Governance-Engine.git
+cd Credit-Risk-Scoring-Governance-Engine
 
 # Create and activate virtual environment
 python -m venv venv
@@ -131,22 +132,22 @@ Ingests the ETL dataset, applies transformations, tunes models, and exports arti
 ```bash
 python main.py
 ```
-*(Or invoke directly: `python -m src.CCDP.pipelines.training_pipeline`)*
+*(Or invoke directly: `python -m src.RSGE.pipelines.training_pipeline`)*
 
 *Outputs:*
-* `artifacts/train.csv` and `artifacts/test.csv`
-* `artifacts/preprocessor.pkl`
-* `artifacts/model.pkl`
+* `artifacts/train.csv`, `artifacts/val.csv`, and `artifacts/test.csv` (stratified 70/15/15)
+* `artifacts/preprocessor.pkl`, `artifacts/model.pkl`, `artifacts/calibrated_model.pkl`, and `artifacts/explainer.pkl`
+* `artifacts/model_metadata.json`, `artifacts/governance_report.json`, and `artifacts/drift_report.json`
 
 ---
 
 #### **Step 3: Run the Test Suite**
-Validate inference logic, preprocessor transforms, and web endpoints:
+Validate inference logic, preprocessor transforms, API contracts, and drift detection:
 ```bash
-# Run pytest web route suite
-pytest tests/test_app.py
+# Run full pytest suite
+python -m pytest tests/test_app.py tests/test_senior_ds_pipeline.py -v --tb=short
 
-# Run end-to-end model inference and API test
+# Run standalone inference check
 python tests/test_inference_and_app.py
 ```
 
@@ -182,15 +183,17 @@ Visit:
 
 ```text
 Credit-Risk-Scoring-&-Governance-Engine/
+├── .github/workflows/ci-cd.yml         # Ruff, Bandit, Pytest, Governance Gate & Docker build
 ├── app.py                              # Gunicorn entrypoint re-exporting Flask app
 ├── application.py                      # Flask portal + /api/v1/score + /health + /metrics
 ├── docker-compose.yml                  # Unified Postgres + MLflow + Scoring API stack
-├── Dockerfile                          # Production container with HEALTHCHECK
+├── Dockerfile                          # Production container with non-root user & HEALTHCHECK
 ├── main.py                             # End-to-end training & drift baseline runner
 ├── requirements.txt                    # Project Python dependencies
 ├── setup.py                            # Package setup configuration (RSGE)
 ├── artifacts/                          # Serialized models, reports & splits
 │   ├── model.pkl                       # Calibrated classification model
+│   ├── calibrated_model.pkl            # Calibrated model backup artifact
 │   ├── explainer.pkl                   # SHAP TreeExplainer for top-3 risk drivers
 │   ├── preprocessor.pkl                # Fitted feature preprocessing pipeline
 │   ├── model_metadata.json             # Model version, threshold & test metrics
@@ -208,10 +211,13 @@ Credit-Risk-Scoring-&-Governance-Engine/
 │       │   ├── data_ingestion.py       # Stratified 70/15/15 split ingestion
 │       │   ├── data_transformation.py  # Feature engineering, correlation & MI selection
 │       │   ├── model_trainer.py        # Multi-model tuning, calibration & cost threshold
-│       │   ├── governance_auditor.py   # 4/5ths fairness audit, SHAP & MLflow logging
-│       │   ├── audit_logger.py         # PostgreSQL prediction_audit JSONB logger
-│       │   ├── drift_detector.py       # 7-day PSI/KS drift detector
+│       │   ├── governance_auditor.py   # 4/5ths fairness audit, SHAP, gate & MLflow logging
 │       │   └── model_monitering.py     # Core PSI/KS statistical engine
+│       ├── monitoring/
+│       │   └── drift_detector.py       # 7-day PostgreSQL vs. train.csv PSI/KS detector
+│       ├── utils/
+│       │   ├── __init__.py             # Serialization, SQL reader & model evaluation
+│       │   └── audit_logger.py         # PostgreSQL prediction_audit JSONB logger
 │       └── pipelines/
 │           ├── prediction_pipeline.py  # Real-time inference & explanation wrapper
 │           ├── explanation_pipeline.py # Borrower-level driver explanations & plots
@@ -235,4 +241,4 @@ Credit-Risk-Scoring-&-Governance-Engine/
 ## Contact & Support
 
 **Harshal** - [harshal3558@gmail.com](mailto:harshal3558@gmail.com)  
-Project Repository: [CreditCardDefaultPrediction](https://github.com/harshal3558/CreditCardDefaultPrediction)
+Project Repository: [Credit Risk Scoring & Governance Engine (RSGE)](https://github.com/harshal3558/Credit-Risk-Scoring-Governance-Engine)

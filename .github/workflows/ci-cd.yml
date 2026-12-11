@@ -1,0 +1,65 @@
+name: CI/CD — Credit Risk Scoring & Governance Engine (RSGE)
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  test-and-governance:
+    name: Static Analysis, Governance Gate & Pytest
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Cache pip dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install ruff bandit
+          pip install -e .
+
+      - name: Static Analysis (Ruff + Bandit)
+        run: |
+          ruff check src/ tests/ --select E9,F63,F7,F82
+          bandit -r src/ -ll
+
+      - name: Train & Run Governance Quality Gate
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          MLFLOW_DISABLE_AGENT_HINT: "1"
+          MLFLOW_TRACKING_URI: ""
+        run: python main.py
+
+      - name: Run Unit & Governance Tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: python -m pytest tests/test_app.py tests/test_senior_ds_pipeline.py -v --tb=short
+
+  docker-verify:
+    name: Container Build Verification
+    needs: test-and-governance
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t rsge-scoring-api:latest .

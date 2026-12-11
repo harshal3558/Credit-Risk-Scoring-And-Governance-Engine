@@ -1,19 +1,20 @@
 import os
 import sys
-from src.CCDP.logger import logging
-from src.CCDP.exception import CustomException
+from src.RSGE.logger import logging
+from src.RSGE.exception import CustomException
 import pandas as pd
 
 from sklearn.model_selection import train_test_split
 from dataclasses import dataclass
 
 # for reading sql data
-from src.CCDP.utils import read_sql_data
+from src.RSGE.utils import read_sql_data
 
 @dataclass
 class DataIngestionConfig:
     etl_data_path: str = os.path.join('etl_pipeline', 'include', 'transformed_credit_card_default.csv')
     train_data_path: str = os.path.join('artifacts', 'train.csv')
+    val_data_path: str = os.path.join('artifacts', 'val.csv')
     test_data_path: str = os.path.join('artifacts', 'test.csv')
     raw_data_path: str = os.path.join('artifacts', 'raw.csv')
 
@@ -44,10 +45,25 @@ class DataIngestion:
             # Persist raw/curated snapshot in artifacts
             df.to_csv(self.ingestion_config.raw_data_path, index=False, header=True)
 
-            logging.info("Performing train-test split (80-20, random_state=42)")
-            train_set, test_set = train_test_split(df, test_size=0.2, random_state=42)
+            # Leakage-free stratified 3-way split: 70% Train / 15% Val / 15% Untouched Test
+            target_col = None
+            for candidate in ['default.payment.next.month', 'DEFAULT_PAYMENT_NEXT_MONTH', 'default_payment_next_month']:
+                if candidate in df.columns:
+                    target_col = candidate
+                    break
+
+            stratify_full = df[target_col] if target_col else None
+            logging.info("Performing stratified 3-way split (70% train / 15% val / 15% untouched test, random_state=42)")
+            train_set, temp_set = train_test_split(
+                df, test_size=0.30, stratify=stratify_full, random_state=42
+            )
+            stratify_temp = temp_set[target_col] if target_col else None
+            val_set, test_set = train_test_split(
+                temp_set, test_size=0.50, stratify=stratify_temp, random_state=42
+            )
 
             train_set.to_csv(self.ingestion_config.train_data_path, index=False, header=True)
+            val_set.to_csv(self.ingestion_config.val_data_path, index=False, header=True)
             test_set.to_csv(self.ingestion_config.test_data_path, index=False, header=True)
 
             logging.info("Data Ingestion from ETL output is completed successfully")

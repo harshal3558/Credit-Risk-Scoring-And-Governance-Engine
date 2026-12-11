@@ -1,73 +1,76 @@
 {
-  "timestamp_utc": "2026-11-27T19:19:20.587085+00:00",
+  "timestamp_utc": "2026-12-11T18:29:22.593857+00:00",
+  "model_version": "v1.0.0",
   "best_model": "Gradient Boosting",
   "validation_leaderboard_roc_auc": {
-    "Gradient Boosting": 0.7846,
-    "Hist Gradient Boosting": 0.7832,
-    "Random Forest": 0.7818,
-    "Extra Trees": 0.7788,
-    "AdaBoost": 0.7751,
-    "MLP (sklearn)": 0.7734,
-    "Logistic Regression": 0.7563,
-    "Linear SVM": 0.7549,
-    "Bagging Classifier": 0.7453,
-    "K-Nearest Neighbors": 0.7353
+    "Gradient Boosting": 0.7804,
+    "Hist Gradient Boosting": 0.7802,
+    "Random Forest": 0.7778,
+    "MLP (sklearn)": 0.7735,
+    "Extra Trees": 0.7733,
+    "AdaBoost": 0.7733,
+    "Logistic Regression": 0.7544,
+    "Linear SVM": 0.7517,
+    "Bagging Classifier": 0.7455,
+    "K-Nearest Neighbors": 0.735
   },
   "calibration": {
-    "brier_before": 0.13382,
-    "brier_after": 0.13218
+    "brier_before": 0.13601,
+    "brier_after": 0.13367
   },
   "business_cost_optimization": {
     "fn_cost": 5.0,
     "fp_cost": 1.0,
-    "optimal_threshold": 0.15,
-    "test_expected_cost_at_optimal": 0.5485,
-    "test_expected_cost_at_0_50": 0.7548,
-    "cost_reduction_pct": 27.33
+    "optimal_threshold": 0.13,
+    "test_expected_cost_at_optimal": 0.5589,
+    "test_expected_cost_at_0_50": 0.7842,
+    "cost_reduction_pct": 28.73
   },
   "untouched_test_metrics": {
-    "accuracy": 0.6548,
-    "precision": 0.3634,
-    "recall": 0.7677,
-    "f1": 0.4933,
-    "roc_auc": 0.783,
-    "pr_auc": 0.53,
-    "brier_score": 0.1346
+    "accuracy": 0.6047,
+    "precision": 0.3373,
+    "recall": 0.8153,
+    "f1": 0.4772,
+    "roc_auc": 0.7779,
+    "pr_auc": 0.5268,
+    "brier_score": 0.1357
   },
   "fairness_audit": {
     "SEX": {
-      "disparate_impact_ratio": 0.8937,
+      "disparate_impact_ratio": 0.9214,
       "four_fifths_rule_pass": true,
+      "flagged": false,
       "groups": {
         "Female": {
-          "count": 3594,
-          "positive_rate": 0.4413,
-          "tpr_recall": 0.7583,
-          "fpr": 0.3573
+          "count": 2734,
+          "positive_rate": 0.5176,
+          "tpr_recall": 0.8285,
+          "fpr": 0.4396
         },
         "Male": {
-          "count": 2406,
-          "positive_rate": 0.4938,
-          "tpr_recall": 0.7804,
-          "fpr": 0.4068
+          "count": 1766,
+          "positive_rate": 0.5617,
+          "tpr_recall": 0.7991,
+          "fpr": 0.481
         }
       }
     },
     "AGE_GROUP": {
-      "disparate_impact_ratio": 0.907,
+      "disparate_impact_ratio": 0.9,
       "four_fifths_rule_pass": true,
+      "flagged": false,
       "groups": {
         "Adult (>=30)": {
-          "count": 4075,
-          "positive_rate": 0.4476,
-          "tpr_recall": 0.7627,
-          "fpr": 0.3628
+          "count": 3086,
+          "positive_rate": 0.5169,
+          "tpr_recall": 0.7933,
+          "fpr": 0.4384
         },
         "Youth (<30)": {
-          "count": 1925,
-          "positive_rate": 0.4935,
-          "tpr_recall": 0.7773,
-          "fpr": 0.4072
+          "count": 1414,
+          "positive_rate": 0.5743,
+          "tpr_recall": 0.8631,
+          "fpr": 0.4918
         }
       }
     }

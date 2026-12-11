@@ -1,16 +1,16 @@
 import os
 os.environ["MLFLOW_DISABLE_AGENT_HINT"] = "1"  # Suppress MLflow stderr hint
 
-from src.CCDP.logger import logging
-from src.CCDP.exception import CustomException
-from src.CCDP.components.data_ingestion import DataIngestion
-from src.CCDP.components.data_ingestion import DataIngestionConfig
-from src.CCDP.components.data_transformation import DataTransformation
-from src.CCDP.components.data_transformation import DataTransformationConfig
-from src.CCDP.components.model_trainer import ModelTrainerConfig
-from src.CCDP.components.model_trainer import ModelTrainer
-from src.CCDP.components.model_monitering import ModelMonitor
-from src.CCDP.utils import load_object
+from src.RSGE.logger import logging
+from src.RSGE.exception import CustomException
+from src.RSGE.components.data_ingestion import DataIngestion
+from src.RSGE.components.data_ingestion import DataIngestionConfig
+from src.RSGE.components.data_transformation import DataTransformation
+from src.RSGE.components.data_transformation import DataTransformationConfig
+from src.RSGE.components.model_trainer import ModelTrainerConfig
+from src.RSGE.components.model_trainer import ModelTrainer
+from src.RSGE.components.model_monitering import ModelMonitor
+from src.RSGE.utils import load_object
 
 import sys
 import io
@@ -28,13 +28,17 @@ if __name__ == "__main__":
 
         data_transformation = DataTransformation()
         train_arr, test_arr, preprocessor_path = data_transformation.initiate_data_transformation(train_data_path, test_data_path)
+        preprocessor = load_object(preprocessor_path)
+
+        val_arr = None
+        if os.path.exists(data_ingestion.ingestion_config.val_data_path):
+            val_arr = data_transformation.transform_csv(data_ingestion.ingestion_config.val_data_path, preprocessor)
 
         ## Model Training
         model_trainer = ModelTrainer()
-        print(model_trainer.initiate_model_trainer(train_arr, test_arr))
+        print(model_trainer.initiate_model_trainer(train_arr, test_arr, val_array=val_arr))
 
         ## Production Drift Monitoring Baseline Check
-        preprocessor = load_object(preprocessor_path)
         model = load_object(model_trainer.model_trainer_config.trained_model_file_path)
         feature_names = getattr(preprocessor, "selected_feature_names_", None)
         y_prob_ref = model.predict_proba(train_arr[:, :-1])[:, 1] if hasattr(model, "predict_proba") else None

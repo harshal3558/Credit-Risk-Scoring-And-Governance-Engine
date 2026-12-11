@@ -11,8 +11,8 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import matplotlib.patches as patches
 
-from src.CCDP.logger import logging
-from src.CCDP.exception import CustomException
+from src.RSGE.logger import logging
+from src.RSGE.exception import CustomException
 
 # Baseline population statistics from historical training data
 BASELINE_STATS = {

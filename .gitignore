@@ -157,3 +157,11 @@ __pypackages__/
 # PDF files
 *.pdf
 -e "\nlogs/\nmlruns/\nartifacts/" 
+
+# RSGE MLflow, Logs, Cache & Pickle Artifacts
+mlruns/
+logs/
+.pytest_cache/
+__pycache__/
+*.pkl
+!artifacts/model_metadata.json

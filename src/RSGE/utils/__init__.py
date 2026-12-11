@@ -5,8 +5,8 @@ import pandas as pd
 import pickle
 from sklearn.metrics import accuracy_score, roc_auc_score
 from sklearn.model_selection import GridSearchCV
-from src.CCDP.exception import CustomException
-from src.CCDP.logger import logging
+from src.RSGE.exception import CustomException
+from src.RSGE.logger import logging
 from dotenv import load_dotenv
 
 load_dotenv()

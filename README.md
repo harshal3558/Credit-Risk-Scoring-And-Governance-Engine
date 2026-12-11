@@ -22,20 +22,23 @@ flowchart TD
         C --> D[Task 3: Load Output CSV / PostgreSQL Table]
     end
 
-    subgraph Train["2. Machine Learning Training Layer (src/CCDP/)"]
-        D -->|Ingest ETL Dataset| E[Data Ingestion: train_test_split]
+    subgraph Train["2. ML Training & Governance Layer (src/RSGE/)"]
+        D -->|Ingest ETL Dataset| E[Data Ingestion: Stratified 70/15/15 Split]
         E --> F[Data Transformation & Outlier Clipping]
-        F --> G[Model Trainer: GridSearch Hyperparameter Tuning]
-        G --> H["Artifacts: model.pkl & preprocessor.pkl"]
+        F --> G[Model Trainer & Isotonic Calibration]
+        G --> H["Governance Auditor: Cost Threshold, Fairness & SHAP"]
+        H --> I["Artifacts: model.pkl, explainer.pkl & metadata.json"]
     end
 
-    subgraph Test["3. Testing Layer (tests/)"]
-        H --> I["Pytest: App Routes & Inference Validation"]
+    subgraph Monitor["3. CI/CD & Drift Monitoring"]
+        I --> J["GitHub Actions: Ruff, Bandit, Pytest & Quality Gates"]
+        K["Airflow Drift DAG: 7-Day PSI/KS Audit"] --> L[(PostgreSQL: prediction_audit)]
     end
 
-    subgraph Serve["4. Serving & Web Application"]
-        H --> J[Flask Web Interface: application.py]
-        J --> K["Live Risk Predictions: Default (1) / Non-Default (0)"]
+    subgraph Serve["4. Production Serving & Audit Logging"]
+        I --> M["Dockerized Flask + Gunicorn API (app.py)"]
+        M --> N["POST /api/v1/score | GET /health | GET /metrics"]
+        M --> L
     end
 ```
 
@@ -76,7 +79,7 @@ The models were trained and tuned using **3-fold Cross-Validation** with **GridS
 | :--- | :--- | :--- | :--- |
 | **Gradient Boosting** | `n_estimators: [100, 200]`, `learning_rate: [0.05, 0.1]`, `max_depth: [4, 6]` | **78.41%** (0.7841) | 🥇 **Best Model (Selected & Deployed)** |
 | **Random Forest** | `n_estimators: [100, 200]`, `max_depth: [10, 20, None]`, `min_samples_leaf: [1, 20]` | **78.24%** (0.7824) | 🥈 Runner-Up |
-| **Logistic Regression** | `C: [0.1, 1.0, 10.0]`, `class_weight: 'balanced'`, `max_iter: 1000` | **76.20%** (0.7620) | ðŸ¥‰ Baseline |
+| **Logistic Regression** | `C: [0.1, 1.0, 10.0]`, `class_weight: 'balanced'`, `max_iter: 1000` | **76.20%** (0.7620) | Baseline |
 
 *The top-performing **Gradient Boosting** classifier is automatically serialized to `artifacts/model.pkl` along with the feature transformation preprocessor `artifacts/preprocessor.pkl` for live inference in the Flask web app.*
 
@@ -149,56 +152,72 @@ python tests/test_inference_and_app.py
 
 ---
 
-#### **Step 4: Launch the Web Application**
-Start the prediction service locally:
+## Production Benchmarks & Governance Metrics
+
+| Metric / Governance Check | Observed Result | Notes |
+| :--- | :--- | :--- |
+| **Untouched Test ROC-AUC / PR-AUC** | **0.7779 / 0.5268** | Tuned Gradient Boosting on 4,500 holdout accounts (15% split) |
+| **Isotonic Calibration (Brier Score)** | **0.13601 → 0.13367** | Validation Brier reduction (Test Brier: `0.1357`) |
+| **Optimal Business Cost Threshold ($\tau$)** | **0.13** (`5:1` FN/FP cost) | **28.73%** expected loss reduction vs. `0.50` (`0.7842 → 0.5589`) |
+| **4/5ths Fairness Audit (`SEX` / `AGE_GROUP`)** | **0.9214 / 0.9000** | Both pass `[0.80, 1.25]` disparate impact rule |
+| **Drift Baseline Status** | **OK (0 Critical / 0 Warning)** | All 20 monitored features within stability bounds |
+| **API Scoring Latency (`POST /api/v1/score`)** | **p50: 926.88 ms / p95: 1328.10 ms** | Measured over 30 requests (incl. SHAP top-3 driver computation) |
+
+---
+
+#### **Step 4: Launch the Unified Production Stack (Docker Compose)**
+Start PostgreSQL (`prediction_audit`), MLflow (`:5001`), and the Gunicorn scoring API (`:5000`) with one command:
 ```bash
-python application.py
+docker compose up --build
 ```
 Visit:
-* **Landing Page:** [http://127.0.0.1:5000/](http://127.0.0.1:5000/)
-* **Risk Prediction Portal:** [http://127.0.0.1:5000/predictdata](http://127.0.0.1:5000/predictdata)
+* **Landing Page & Web Portal:** [http://127.0.0.1:5000/](http://127.0.0.1:5000/)
+* **JSON Scoring API:** `POST http://127.0.0.1:5000/api/v1/score`
+* **Health & Prometheus Metrics:** `GET /health` | `GET /metrics` | `GET /monitoring`
+* **MLflow Tracking UI:** [http://127.0.0.1:5001/](http://127.0.0.1:5001/)
 
 ---
 
 ## Project Structure
 
 ```text
-CreditCardDefaultPrediction/
-â”œâ”€â”€ application.py                      # Flask web application entrypoint
-â”œâ”€â”€ main.py                             # End-to-end training pipeline runner
-â”œâ”€â”€ requirements.txt                    # Project Python dependencies
-â”œâ”€â”€ setup.py                            # Package setup configuration
-â”œâ”€â”€ artifacts/                          # Serialized models and processed data
-â”‚   â”œâ”€â”€ model.pkl                       # Trained classification model
-â”‚   â”œâ”€â”€ preprocessor.pkl                # Fitted feature preprocessing pipeline
-â”‚   â”œâ”€â”€ train.csv                       # Training dataset split
-â”‚   â””â”€â”€ test.csv                        # Testing dataset split
-â”œâ”€â”€ etl_pipeline/                       # Dedicated ETL Pipeline Subsystem
-â”‚   â”œâ”€â”€ main.py                         # Standalone ETL pipeline runner
-â”‚   â”œâ”€â”€ Dockerfile                      # Airflow custom container image
-â”‚   â”œâ”€â”€ docker-compose.yml              # Airflow + PostgreSQL services
-â”‚   â”œâ”€â”€ dags/
-â”‚   â”‚   â””â”€â”€ etl_credit_card_default.py  # Airflow DAG (TaskFlow API)
-â”‚   â”œâ”€â”€ include/                        # Curated ETL output dataset
-â”‚   â””â”€â”€ tests/                          # Airflow DAG integrity tests
-â”œâ”€â”€ src/                                # Core Machine Learning Source Package
-â”‚   â””â”€â”€ CCDP/
-â”‚       â”œâ”€â”€ components/
-â”‚       â”‚   â”œâ”€â”€ data_ingestion.py       # Ingests ETL dataset & splits data
-â”‚       â”‚   â”œâ”€â”€ data_transformation.py  # Scikit-learn feature pipeline & scaling
-â”‚       â”‚   â””â”€â”€ model_trainer.py        # Model tuning, evaluation & MLflow logging
-â”‚       â”œâ”€â”€ pipelines/
-â”‚       â”‚   â”œâ”€â”€ prediction_pipeline.py  # Inference pipeline for new data
-â”‚       â”‚   â””â”€â”€ training_pipeline.py    # Modular training runner
-â”‚       â”œâ”€â”€ exception.py                # Custom exception handling with traceback
-â”‚       â”œâ”€â”€ logger.py                   # Timestamped logging configuration
-â”‚       â””â”€â”€ utils.py                    # Object serialization & model evaluation
-â”œâ”€â”€ templates/                          # HTML user interface templates
-â”‚   â”œâ”€â”€ index.html                      # Welcome / landing page
-â”‚   â””â”€â”€ home.html                       # Credit risk input form & results display
-â””â”€â”€ tests/                              # Application & model integration tests
-    â”œâ”€â”€ test_app.py                     # Flask endpoint tests
-    â””â”€â”€ test_inference_and_app.py       # End-to-end inference & prediction tests
+Credit-Risk-Scoring-&-Governance-Engine/
+├── app.py                              # Gunicorn entrypoint re-exporting Flask app
+├── application.py                      # Flask portal + /api/v1/score + /health + /metrics
+├── docker-compose.yml                  # Unified Postgres + MLflow + Scoring API stack
+├── Dockerfile                          # Production container with HEALTHCHECK
+├── main.py                             # End-to-end training & drift baseline runner
+├── requirements.txt                    # Project Python dependencies
+├── setup.py                            # Package setup configuration (RSGE)
+├── artifacts/                          # Serialized models, reports & splits
+│   ├── model.pkl                       # Calibrated classification model
+│   ├── explainer.pkl                   # SHAP TreeExplainer for top-3 risk drivers
+│   ├── preprocessor.pkl                # Fitted feature preprocessing pipeline
+│   ├── model_metadata.json             # Model version, threshold & test metrics
+│   ├── governance_report.json          # Leaderboard, calibration, cost & fairness audit
+│   ├── drift_report.json               # PSI/KS feature & score drift baseline
+│   ├── train.csv / val.csv / test.csv  # Stratified 70/15/15 splits
+├── etl_pipeline/                       # Dedicated Airflow ETL & Drift Subsystem
+│   ├── main.py                         # Standalone ETL pipeline runner
+│   ├── dags/
+│   │   ├── etl_credit_card_default.py  # Airflow ETL DAG (TaskFlow API)
+│   │   └── monitor_credit_drift.py     # Scheduled 7-day PSI/KS drift DAG
+├── src/
+│   └── RSGE/                           # Core ML, Governance & Serving Package
+│       ├── components/
+│       │   ├── data_ingestion.py       # Stratified 70/15/15 split ingestion
+│       │   ├── data_transformation.py  # Feature engineering, correlation & MI selection
+│       │   ├── model_trainer.py        # Multi-model tuning, calibration & cost threshold
+│       │   ├── governance_auditor.py   # 4/5ths fairness audit, SHAP & MLflow logging
+│       │   ├── audit_logger.py         # PostgreSQL prediction_audit JSONB logger
+│       │   ├── drift_detector.py       # 7-day PSI/KS drift detector
+│       │   └── model_monitering.py     # Core PSI/KS statistical engine
+│       └── pipelines/
+│           ├── prediction_pipeline.py  # Real-time inference & explanation wrapper
+│           ├── explanation_pipeline.py # Borrower-level driver explanations & plots
+│           └── training_pipeline.py    # Modular training runner
+├── templates/                          # HTML/CSS/JS user interface templates
+└── tests/                              # Pytest app, contract & governance tests
 ```
 
 ---

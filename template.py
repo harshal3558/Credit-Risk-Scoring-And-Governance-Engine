@@ -4,7 +4,7 @@ import logging
 
 logging.basicConfig(level=logging.INFO)
 
-project_name="CCDP"
+project_name="RSGE"
 
 list_of_files=[
     f"src/{project_name}/__init__.py",

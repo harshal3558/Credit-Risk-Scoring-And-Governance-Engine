@@ -4,12 +4,12 @@ import numpy as np
 import pandas as pd
 
 from application import app
-from src.CCDP.components.data_transformation import (
+from src.RSGE.components.data_transformation import (
     CorrelationSelector,
     FeatureEngineering,
     MutualInfoSelector,
 )
-from src.CCDP.components.model_monitering import ModelMonitor
+from src.RSGE.components.model_monitering import ModelMonitor
 
 
 def test_feature_name_propagation():
@@ -91,3 +91,71 @@ def test_health_and_monitoring_endpoints():
     assert "drift_report" in mon_data
     assert "business_cost_optimization" in mon_data["governance_report"]
     assert "fairness_audit" in mon_data["governance_report"]
+
+
+def test_api_v1_score_contract():
+    """Verify POST /api/v1/score returns calibrated PD, decision, SHAP reasons, and UUID."""
+    client = app.test_client()
+    payload = {
+        "LIMIT_BAL": 50000,
+        "SEX": 2,
+        "EDUCATION": 2,
+        "MARRIAGE": 1,
+        "AGE": 24,
+        "PAY_0": 2,
+        "PAY_2": 2,
+        "PAY_3": -1,
+        "PAY_4": -1,
+        "PAY_5": -2,
+        "PAY_6": -2,
+        "BILL_AMT1": 3913,
+        "BILL_AMT2": 3102,
+        "BILL_AMT3": 689,
+        "BILL_AMT4": 0,
+        "BILL_AMT5": 0,
+        "BILL_AMT6": 0,
+        "PAY_AMT1": 0,
+        "PAY_AMT2": 689,
+        "PAY_AMT3": 0,
+        "PAY_AMT4": 0,
+        "PAY_AMT5": 0,
+        "PAY_AMT6": 0,
+    }
+    res = client.post("/api/v1/score", json=payload)
+    assert res.status_code == 200
+    data = res.get_json()
+    assert "request_id" in data
+    assert 0.0 <= data["calibrated_pd"] <= 1.0
+    assert data["default_probability"] == data["calibrated_pd"]
+    assert data["decision"] in (0, 1)
+    assert isinstance(data["top_shap_reasons"], list)
+    assert data["top_risk_factors"] == data["top_shap_reasons"]
+    assert len(data["top_shap_reasons"]) <= 3
+    assert data["latency_ms"] >= 0.0
+
+
+def test_drift_detector_evaluation():
+    """Verify DriftDetector flags shifted distributions and passes stable ones."""
+    from src.RSGE.monitoring.drift_detector import DriftDetector
+
+    rng = np.random.default_rng(123)
+    n = 300
+    ref_df = pd.DataFrame({
+        "LIMIT_BAL": rng.uniform(20000, 200000, n),
+        "PAY_0": rng.integers(-1, 2, n),
+        "BILL_AMT1": rng.uniform(1000, 20000, n),
+        "PAY_AMT1": rng.uniform(500, 5000, n),
+        "CALIBRATED_PD": rng.uniform(0.05, 0.30, n),
+    })
+    shifted_df = pd.DataFrame({
+        "LIMIT_BAL": rng.uniform(20000, 200000, n),
+        "PAY_0": rng.integers(2, 6, n),
+        "BILL_AMT1": rng.uniform(40000, 90000, n),
+        "PAY_AMT1": rng.uniform(0, 200, n),
+        "CALIBRATED_PD": rng.uniform(0.65, 0.95, n),
+    })
+    detector = DriftDetector(psi_threshold=0.20, ks_p_threshold=0.01)
+    ok = detector.evaluate(ref_df, ref_df.copy())
+    assert ok["alert_triggered"] is False
+    crit = detector.evaluate(ref_df, shifted_df)
+    assert crit["alert_triggered"] is True

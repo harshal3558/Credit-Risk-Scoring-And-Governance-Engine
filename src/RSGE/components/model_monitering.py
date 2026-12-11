@@ -23,8 +23,8 @@ from typing import Dict, List, Optional
 import numpy as np
 from scipy.stats import ks_2samp
 
-from src.CCDP.exception import CustomException
-from src.CCDP.logger import logging
+from src.RSGE.exception import CustomException
+from src.RSGE.logger import logging
 
 
 @dataclass

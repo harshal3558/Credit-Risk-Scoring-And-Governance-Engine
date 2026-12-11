@@ -11,9 +11,9 @@ from functools import partial
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.feature_selection import SelectKBest, mutual_info_classif
 
-from src.CCDP.exception import CustomException
-from src.CCDP.logger import logging
-from src.CCDP.utils import save_object
+from src.RSGE.exception import CustomException
+from src.RSGE.logger import logging
+from src.RSGE.utils import save_object
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -428,5 +428,28 @@ class DataTransformation:
                 self.data_transformation_config.preprocessor_obj_file_path,
             )
 
+        except Exception as e:
+            raise CustomException(e, sys)
+
+    def transform_csv(self, csv_path: str, preprocessing_obj):
+        """Transform a held-out split (e.g. val.csv) without fitting."""
+        try:
+            df = pd.read_csv(csv_path)
+            df.columns = [c.strip().upper().replace('.', '_') for c in df.columns]
+            target_column_name = 'DEFAULT_PAYMENT_NEXT_MONTH'
+            if target_column_name not in df.columns:
+                for col in df.columns:
+                    if 'DEFAULT' in col:
+                        target_column_name = col
+                        break
+                else:
+                    target_column_name = df.columns[-1]
+            for col in ['ID', 'CUSTOMER_ID']:
+                if col in df.columns:
+                    df.drop(columns=[col], inplace=True)
+            X = df.drop(columns=[target_column_name])
+            y = df[target_column_name]
+            X_arr = preprocessing_obj.transform(X)
+            return np.c_[X_arr, np.array(y)]
         except Exception as e:
             raise CustomException(e, sys)

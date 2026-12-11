@@ -6,11 +6,11 @@ import io
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 sys.path.insert(0, os.getcwd())
 
-from src.CCDP.exception import CustomException
-from src.CCDP.logger import logging
-from src.CCDP.components.data_ingestion import DataIngestion
-from src.CCDP.components.data_transformation import DataTransformation
-from src.CCDP.components.model_trainer import ModelTrainer
+from src.RSGE.exception import CustomException
+from src.RSGE.logger import logging
+from src.RSGE.components.data_ingestion import DataIngestion
+from src.RSGE.components.data_transformation import DataTransformation
+from src.RSGE.components.model_trainer import ModelTrainer
 
 # Fix for UnicodeEncodeError in Windows console
 if sys.stdout.encoding != 'utf-8':

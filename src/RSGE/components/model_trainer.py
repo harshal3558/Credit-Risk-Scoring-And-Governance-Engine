@@ -52,7 +52,7 @@ except ImportError:
 
 # ── Deep Learning Models (PyTorch — optional) ─────────────────────────────────
 try:
-    from src.CCDP.components.dl_model import (
+    from src.RSGE.components.dl_model import (
         DeepMLPClassifier,
         ResNetTabularClassifier,
         AttentionMLPClassifier,
@@ -72,9 +72,10 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 
-from src.CCDP.exception import CustomException
-from src.CCDP.logger import logging
-from src.CCDP.utils import evaluate_models, save_object
+from src.RSGE.exception import CustomException
+from src.RSGE.logger import logging
+from src.RSGE.utils import evaluate_models, save_object
+from src.RSGE.components.governance_auditor import GovernanceAuditor
 
 # Optional MLflow / DagsHub
 try:
@@ -163,9 +164,9 @@ class ModelTrainer:
     def _optimize_threshold(self, y_val, y_val_probs):
         """
         Optimizes decision threshold on the validation split (never on test set)
-        using business expected cost (FN=5.0, FP=1.0), breaking ties by F1-score.
+        over [0.05, 0.95] using business expected cost (FN=5.0, FP=1.0), breaking ties by F1-score.
         """
-        candidates = np.linspace(0.15, 0.65, 51)
+        candidates = np.linspace(0.05, 0.95, 91)
         best_thresh = 0.50
         best_cost = float("inf")
         best_f1 = 0.0
@@ -240,19 +241,23 @@ class ModelTrainer:
 
         return audit
 
-    def initiate_model_trainer(self, train_array, test_array):
+    def initiate_model_trainer(self, train_array, test_array, val_array=None):
         try:
-            logging.info("Splitting training data into train_sub (80%) and val (20%) for leakage-free calibration & threshold tuning")
-            X_full_train, y_full_train = train_array[:, :-1], train_array[:, -1]
             X_test, y_test = test_array[:, :-1], test_array[:, -1]
-
-            X_train, X_val, y_train, y_val = train_test_split(
-                X_full_train,
-                y_full_train,
-                test_size=0.20,
-                stratify=y_full_train,
-                random_state=42,
-            )
+            if val_array is not None:
+                logging.info("Using dedicated stratified 70/15/15 validation split for calibration & threshold tuning")
+                X_train, y_train = train_array[:, :-1], train_array[:, -1]
+                X_val, y_val = val_array[:, :-1], val_array[:, -1]
+            else:
+                logging.info("Splitting training data into train_sub (80%) and val (20%) for leakage-free calibration & threshold tuning")
+                X_full_train, y_full_train = train_array[:, :-1], train_array[:, -1]
+                X_train, X_val, y_train, y_val = train_test_split(
+                    X_full_train,
+                    y_full_train,
+                    test_size=0.20,
+                    stratify=y_full_train,
+                    random_state=42,
+                )
 
             logging.info(
                 f"Shapes — Train: {X_train.shape} | Val: {X_val.shape} | Test: {X_test.shape}"
@@ -429,81 +434,56 @@ class ModelTrainer:
                 f"Cost Savings vs 0.50={cost_savings_pct:.1f}%"
             )
 
-            # ── Fairness & Governance Report ──────────────────────────────────
-            fairness_audit = self._compute_fairness_audit(y_test, final_preds)
-            governance_report = {
-                "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-                "best_model": best_model_name,
-                "validation_leaderboard_roc_auc": {
-                    k: round(float(v), 4)
-                    for k, v in sorted(model_report.items(), key=lambda x: -x[1])
-                },
-                "calibration": {
-                    "brier_before": round(brier_before, 5) if brier_before is not None else None,
-                    "brier_after": round(brier_after, 5) if brier_after is not None else None,
-                },
-                "business_cost_optimization": {
-                    "fn_cost": self.model_trainer_config.fn_cost,
-                    "fp_cost": self.model_trainer_config.fp_cost,
-                    "optimal_threshold": round(best_thresh, 3),
-                    "test_expected_cost_at_optimal": round(cost_opt, 4),
-                    "test_expected_cost_at_0_50": round(cost_default, 4),
-                    "cost_reduction_pct": round(cost_savings_pct, 2),
-                },
-                "untouched_test_metrics": {k: round(v, 4) for k, v in test_metrics.items()},
-                "fairness_audit": fairness_audit,
-            }
-
-            os.makedirs(os.path.dirname(self.model_trainer_config.governance_report_path), exist_ok=True)
-            with open(self.model_trainer_config.governance_report_path, "w", encoding="utf-8") as f:
-                json.dump(governance_report, f, indent=2)
-            logging.info(f"Governance report saved → {self.model_trainer_config.governance_report_path}")
+            # ── Fairness, Explainability & Governance Report ──────────────────
+            auditor = GovernanceAuditor(
+                governance_report_path=self.model_trainer_config.governance_report_path
+            )
+            fairness_audit = auditor.audit_fairness(y_test, final_preds)
+            explainer = auditor.build_and_save_explainer(best_model)
+            model_version = os.getenv("MODEL_VERSION", "v1.0.0")
+            auditor.save_reports(
+                best_model_name=best_model_name,
+                model_version=model_version,
+                validation_leaderboard=model_report,
+                brier_before=brier_before,
+                brier_after=brier_after,
+                fn_cost=self.model_trainer_config.fn_cost,
+                fp_cost=self.model_trainer_config.fp_cost,
+                optimal_threshold=best_thresh,
+                cost_opt=cost_opt,
+                cost_default=cost_default,
+                cost_savings_pct=cost_savings_pct,
+                test_metrics=test_metrics,
+                fairness_audit=fairness_audit,
+            )
 
             # ── Save Best Calibrated Model ────────────────────────────────────
             save_object(
                 file_path=self.model_trainer_config.trained_model_file_path,
                 obj=calibrated_model,
             )
-            logging.info(f"Model saved → {self.model_trainer_config.trained_model_file_path}")
+            save_object(
+                file_path=os.path.join("artifacts", "calibrated_model.pkl"),
+                obj=calibrated_model,
+            )
+            logging.info(f"Model saved -> {self.model_trainer_config.trained_model_file_path}")
+
+            auditor.enforce_quality_gate(
+                roc_auc=float(test_metrics.get("roc_auc", 0.0)),
+                fairness_audit=fairness_audit,
+            )
 
             # ── MLflow / DagsHub logging (opt-in) ─────────────────────────────
-            dagshub_token = os.getenv("DAGSHUB_USER_TOKEN")
-            mlflow_uri = os.getenv("MLFLOW_TRACKING_URI")
-
-            if MLFLOW_AVAILABLE and (dagshub_token or mlflow_uri):
-                try:
-                    os.environ["MLFLOW_DISABLE_AGENT_HINT"] = "1"
-                    mlflow.set_registry_uri(
-                        "https://dagshub.com/harshal3558/Credit-Card-Default-Prediction.mlflow"
-                    )
-                    tracking_url_type_store = urlparse(mlflow.get_tracking_uri()).scheme
-                    dagshub.init(
-                        repo_owner="harshal3558",
-                        repo_name="Credit-Card-Default-Prediction",
-                        mlflow=True,
-                    )
-
-                    with mlflow.start_run():
-                        for mname, mscore in model_report.items():
-                            mlflow.log_metric(f"val_roc_auc_{mname.replace(' ', '_')}", mscore)
-                        for mkey, mval in test_metrics.items():
-                            mlflow.log_metric(f"test_{mkey}", mval)
-                        mlflow.log_metric("optimal_threshold", best_thresh)
-                        mlflow.log_metric("cost_reduction_pct", cost_savings_pct)
-                        mlflow.log_param("best_model_name", best_model_name)
-
-                        if tracking_url_type_store != "file":
-                            mlflow.sklearn.log_model(
-                                calibrated_model, "model", registered_model_name=best_model_name
-                            )
-                        else:
-                            mlflow.sklearn.log_model(calibrated_model, "model")
-
-                    logging.info("MLflow / DagsHub experiment logged successfully.")
-                except Exception as mlflow_err:
-                    logging.warning(f"MLflow / DagsHub tracking skipped: {mlflow_err}")
-            else:
-                logging.info("MLflow tracking skipped — set DAGSHUB_USER_TOKEN to enable.")
+            auditor.log_to_mlflow(
+                calibrated_model=calibrated_model,
+                best_model_name=best_model_name,
+                model_report=model_report,
+                test_metrics=test_metrics,
+                optimal_threshold=best_thresh,
+                cost_savings_pct=cost_savings_pct,
+                explainer=explainer,
+                X_sample=X_test,
+            )
 
             return test_metrics.get("roc_auc", test_metrics["accuracy"])
 

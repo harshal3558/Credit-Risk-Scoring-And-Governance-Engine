@@ -2,8 +2,8 @@ import os
 import sys
 import numpy as np
 import pandas as pd
-from src.CCDP.exception import CustomException
-from src.CCDP.utils import load_object
+from src.RSGE.exception import CustomException
+from src.RSGE.utils import load_object
 
 
 class PredictPipeline:
@@ -49,7 +49,7 @@ class PredictPipeline:
             model = load_object(file_path=self.model_path)
             preprocessor = load_object(file_path=self.preprocessor_path)
 
-            from src.CCDP.pipelines.explanation_pipeline import ModelExplainer
+            from src.RSGE.pipelines.explanation_pipeline import ModelExplainer
             explainer = ModelExplainer(model, preprocessor)
             return explainer.explain(features)
         except Exception as e:

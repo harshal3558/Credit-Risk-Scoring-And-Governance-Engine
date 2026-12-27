@@ -1,5 +1,5 @@
 {
-  "timestamp_utc": "2026-12-11T18:29:23.270759+00:00",
+  "timestamp_utc": "2026-12-23T06:23:51.316470+00:00",
   "overall_status": "OK",
   "reference_samples": 21000,
   "current_samples": 4500,
@@ -7,11 +7,11 @@
   "critical_features": [],
   "warning_features": [],
   "prediction_score_drift": {
-    "psi": 0.00337,
-    "ks_statistic": 0.01295,
-    "ks_p_value": 0.55849,
-    "ref_mean_prob": 0.2216,
-    "cur_mean_prob": 0.2209,
+    "psi": 0.00024,
+    "ks_statistic": 0.00502,
+    "ks_p_value": 0.99998,
+    "ref_mean_prob": 0.2247,
+    "cur_mean_prob": 0.2241,
     "status": "OK"
   },
   "features": {

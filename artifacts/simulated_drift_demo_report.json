@@ -1,0 +1,36 @@
+{
+  "timestamp_utc": "2026-12-23T06:32:20.508428+00:00",
+  "reference_samples": 21000,
+  "current_samples": 1500,
+  "alert_triggered": true,
+  "thresholds": {
+    "psi_max": 0.2,
+    "ks_p_min": 0.01
+  },
+  "features": {
+    "CREDIT_UTILIZATION": {
+      "psi": 0.51352,
+      "ks_statistic": 0.30748,
+      "ks_p_value": 0.0,
+      "alert": true
+    },
+    "AVG_PAY_DELAY": {
+      "psi": 4.07901,
+      "ks_statistic": 0.65076,
+      "ks_p_value": 0.0,
+      "alert": true
+    },
+    "PAY_TO_BILL_RATIO": {
+      "psi": 0.81751,
+      "ks_statistic": 0.30543,
+      "ks_p_value": 0.0,
+      "alert": true
+    }
+  },
+  "prediction_score_drift": {
+    "psi": 0.0,
+    "ks_statistic": 0.77881,
+    "ks_p_value": 0.0,
+    "alert": true
+  }
+}

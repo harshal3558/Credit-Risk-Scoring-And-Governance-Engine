@@ -157,12 +157,33 @@ python tests/test_inference_and_app.py
 
 | Metric / Governance Check | Observed Result | Notes |
 | :--- | :--- | :--- |
-| **Untouched Test ROC-AUC / PR-AUC** | **0.7779 / 0.5268** | Tuned Gradient Boosting on 4,500 holdout accounts (15% split) |
-| **Isotonic Calibration (Brier Score)** | **0.13601 → 0.13367** | Validation Brier reduction (Test Brier: `0.1357`) |
-| **Optimal Business Cost Threshold ($\tau$)** | **0.13** (`5:1` FN/FP cost) | **28.73%** expected loss reduction vs. `0.50` (`0.7842 → 0.5589`) |
-| **4/5ths Fairness Audit (`SEX` / `AGE_GROUP`)** | **0.9214 / 0.9000** | Both pass `[0.80, 1.25]` disparate impact rule |
-| **Drift Baseline Status** | **OK (0 Critical / 0 Warning)** | All 20 monitored features within stability bounds |
-| **API Scoring Latency (`POST /api/v1/score`)** | **p50: 926.88 ms / p95: 1328.10 ms** | Measured over 30 requests (incl. SHAP top-3 driver computation) |
+| **Untouched Test ROC-AUC / PR-AUC** | **0.7788 / 0.5328** | Tuned Gradient Boosting on 4,500 holdout accounts (15% split) |
+| **Isotonic Calibration (Brier Score)** | **0.13250 → 0.13022** | Fitted on disjoint `val_cal` half (Test Brier: `0.1350`) |
+| **Optimal Business Cost Threshold ($\tau$)** | **0.19** (`5:1` FN/FP cost) | Tuned on disjoint `val_thresh` half; **25.15%** loss reduction (`0.7731 → 0.5787`) |
+| **4/5ths Fairness Audit (`SEX` / `AGE_GROUP`)** | **0.8737 / 0.8701** | Both pass `[0.80, 1.25]` disparate impact rule |
+| **Subgroup Calibration Gap (Max \|PD - Actual\|)** | **0.0216 (`SEX`) / 0.0206 (`AGE_GROUP`)** | Equal Opportunity Diff: `0.0210` (`SEX`), `0.0782` (`AGE_GROUP`) |
+| **Simulated Drift Demo (`scripts/simulate_drift_demo.py`)** | **Alert Triggered (`True`)** | `AVG_PAY_DELAY` PSI=`4.0790`, `PAY_TO_BILL_RATIO` PSI=`0.8175`, `CREDIT_UTILIZATION` PSI=`0.5135` |
+| **API Scoring Latency (`POST /api/v1/score`, $n=200$)** | **p50: 218.20 ms / p95: 397.88 ms / p99: 475.23 ms** | Cached artifacts + plot-free JSON explanation mode |
+| **Automated Test Suite (`pytest`)** | **10/10 Passed (45% src coverage)** | Includes auth (`401`), validation (`400`), rate-limit (`429`), and approval gates |
+
+### Subgroup Fairness & Calibration Breakdown (Untouched Test Set, $n=4,500$)
+
+| Protected Group | Count | Actual Default | Positive Rate | TPR (Recall) | FPR | FNR | Mean Pred PD | Brier Score |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `SEX: Female` | 2,734 | 20.04% | 32.55% | 66.61% | 24.02% | 33.39% | 0.2189 | 0.12189 |
+| `SEX: Male` | 1,766 | 25.37% | 37.26% | 64.51% | 28.00% | 35.49% | 0.2321 | 0.15534 |
+| `AGE_GROUP: Adult (>=30)` | 3,086 | 22.10% | 32.86% | 63.20% | 24.25% | 36.80% | 0.2155 | 0.13565 |
+| `AGE_GROUP: Youth (<30)` | 1,414 | 22.21% | 37.77% | 71.02% | 28.27% | 28.98% | 0.2426 | 0.13364 |
+
+---
+
+## Security, Automated Retraining & Cloud Deployment
+
+* **API Security & Rate Limiting:** Set `RSGE_API_KEY` to enforce `X-API-Key` / `Authorization: Bearer` authentication (`401 Unauthorized` on invalid keys), strict payload range validation (`400 Bad Request`), and per-IP sliding-window rate limiting via `RSGE_RATE_LIMIT_PER_MIN` (`429 Too Many Requests` with `Retry-After`).
+* **Drift Simulation & Automated Retraining:** Run `python scripts/simulate_drift_demo.py` to test PSI/KS breach detection. In Airflow, `monitor_credit_drift.py` branches on `PSI >= 0.20` or `KS p < 0.01` and triggers `retrain_credit_risk_model.py`, which runs `ModelApprovalWorkflow` (`artifacts/model_approval.json`) before promoting a challenger model.
+* **Cloud Infrastructure as Code (`infra/`):**
+  * **AWS ECS Fargate + ECR:** `infra/aws-ecs/main.tf` (Terraform)
+  * **Azure Container Apps:** `infra/azure/container-app.bicep` (Bicep)
 
 ---
 

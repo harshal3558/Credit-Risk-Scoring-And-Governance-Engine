@@ -6,7 +6,7 @@ from urllib.parse import urlparse
 
 import numpy as np
 import pandas as pd
-from sklearn.metrics import recall_score
+from sklearn.metrics import brier_score_loss, f1_score, precision_score, recall_score
 
 from src.RSGE.exception import CustomException
 from src.RSGE.logger import logging
@@ -49,10 +49,12 @@ class GovernanceAuditor:
     def audit_fairness(
         y_true: np.ndarray,
         y_pred: np.ndarray,
+        y_prob: np.ndarray = None,
         test_csv_path: str = os.path.join("artifacts", "test.csv"),
     ) -> dict:
         """
-        Compute Selection Rate, True Positive Rate (Equal Opportunity), and False Positive Rate
+        Compute Selection Rate, Error Rates (TPR, FPR, FNR, Precision, F1), and
+        Subgroup Calibration (Brier score, mean predicted PD vs actual default rate)
         across protected slices (SEX, AGE_GROUP) on the untouched test set.
         Flags any group whose selection rate ratio falls outside [0.80, 1.25].
         """
@@ -66,6 +68,7 @@ class GovernanceAuditor:
 
         y_true = np.asarray(y_true)
         y_pred = np.asarray(y_pred)
+        y_prob_arr = np.asarray(y_prob) if y_prob is not None else None
 
         groups = {}
         if "SEX" in test_df.columns:
@@ -80,6 +83,9 @@ class GovernanceAuditor:
         for attr, series in groups.items():
             attr_metrics = {}
             selection_rates = []
+            tprs = []
+            fprs = []
+            cal_gaps = []
             for grp_val in sorted(pd.Series(series).unique()):
                 mask = np.asarray(series) == grp_val
                 if mask.sum() == 0:
@@ -87,17 +93,38 @@ class GovernanceAuditor:
                 yt = y_true[mask]
                 yp = y_pred[mask]
                 sel_rate = float(np.mean(yp == 1))
+                actual_rate = float(np.mean(yt == 1))
                 tpr = float(recall_score(yt, yp, zero_division=0))
+                prec = float(precision_score(yt, yp, zero_division=0))
+                f1 = float(f1_score(yt, yp, zero_division=0))
                 tn = float(np.sum((yt == 0) & (yp == 0)))
                 fp = float(np.sum((yt == 0) & (yp == 1)))
                 fpr = fp / max(1.0, fp + tn)
+                fnr = 1.0 - tpr
                 selection_rates.append(sel_rate)
-                attr_metrics[str(grp_val)] = {
+                tprs.append(tpr)
+                fprs.append(fpr)
+
+                grp_entry = {
                     "count": int(mask.sum()),
+                    "actual_default_rate": round(actual_rate, 4),
                     "positive_rate": round(sel_rate, 4),
                     "tpr_recall": round(tpr, 4),
                     "fpr": round(fpr, 4),
+                    "fnr": round(fnr, 4),
+                    "precision": round(prec, 4),
+                    "f1": round(f1, 4),
                 }
+                if y_prob_arr is not None:
+                    ypr = y_prob_arr[mask]
+                    mean_pd = float(np.mean(ypr))
+                    cal_gap = mean_pd - actual_rate
+                    cal_gaps.append(abs(cal_gap))
+                    grp_entry["mean_predicted_pd"] = round(mean_pd, 4)
+                    grp_entry["calibration_gap"] = round(cal_gap, 4)
+                    grp_entry["brier_score"] = round(float(brier_score_loss(yt, ypr)), 5)
+
+                attr_metrics[str(grp_val)] = grp_entry
 
             di_ratio = (
                 round(min(selection_rates) / max(selection_rates), 4)
@@ -109,6 +136,9 @@ class GovernanceAuditor:
                 "disparate_impact_ratio": di_ratio,
                 "four_fifths_rule_pass": bool(not flagged_outside_band),
                 "flagged": flagged_outside_band,
+                "equal_opportunity_diff": round(max(tprs) - min(tprs), 4) if tprs else 0.0,
+                "fpr_diff": round(max(fprs) - min(fprs), 4) if fprs else 0.0,
+                "max_calibration_gap": round(max(cal_gaps), 4) if cal_gaps else None,
                 "groups": attr_metrics,
             }
 

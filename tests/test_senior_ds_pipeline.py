@@ -159,3 +159,75 @@ def test_drift_detector_evaluation():
     assert ok["alert_triggered"] is False
     crit = detector.evaluate(ref_df, shifted_df)
     assert crit["alert_triggered"] is True
+
+
+def test_api_security_auth_validation_and_rate_limit(monkeypatch):
+    """Verify API key authentication, input validation (400), and rate limiting (429)."""
+    import application as app_mod
+
+    client = app.test_client()
+    valid_payload = {"LIMIT_BAL": 50000, "SEX": 2, "AGE": 28, "PAY_0": 0}
+
+    # 1. API Key enforcement
+    monkeypatch.setenv("RSGE_API_KEY", "test-secret-key")
+    unauth = client.post("/api/v1/score", json=valid_payload)
+    assert unauth.status_code == 401
+    bad_auth = client.post("/api/v1/score", json=valid_payload, headers={"X-API-Key": "wrong"})
+    assert bad_auth.status_code == 401
+    good_auth = client.post("/api/v1/score", json=valid_payload, headers={"X-API-Key": "test-secret-key"})
+    assert good_auth.status_code == 200
+
+    # 2. Input validation
+    bad_age = client.post(
+        "/api/v1/score",
+        json={"LIMIT_BAL": 50000, "SEX": 1, "AGE": 12},
+        headers={"X-API-Key": "test-secret-key"},
+    )
+    assert bad_age.status_code == 400
+
+    # 3. Rate limiting
+    app_mod._RATE_BUCKETS.clear()
+    monkeypatch.setenv("RSGE_RATE_LIMIT_PER_MIN", "2")
+    assert client.post("/api/v1/score", json=valid_payload, headers={"X-API-Key": "test-secret-key"}).status_code == 200
+    assert client.post("/api/v1/score", json=valid_payload, headers={"X-API-Key": "test-secret-key"}).status_code == 200
+    limited = client.post("/api/v1/score", json=valid_payload, headers={"X-API-Key": "test-secret-key"})
+    assert limited.status_code == 429
+    assert "Retry-After" in limited.headers
+    app_mod._RATE_BUCKETS.clear()
+
+
+def test_subgroup_calibration_and_model_approval(tmp_path):
+    """Verify subgroup calibration metrics in GovernanceAuditor and ModelApprovalWorkflow gates."""
+    from src.RSGE.components.governance_auditor import GovernanceAuditor
+    from src.RSGE.components.model_approval import ModelApprovalWorkflow
+
+    gov_path = "artifacts/governance_report.json"
+    with open(gov_path, "r", encoding="utf-8") as f:
+        gov = json.load(f)
+    sex_groups = gov["fairness_audit"]["SEX"]["groups"]
+    for grp in sex_groups.values():
+        assert "fnr" in grp
+        assert "brier_score" in grp
+        assert "calibration_gap" in grp
+
+    wf = ModelApprovalWorkflow(
+        approval_path=str(tmp_path / "approval.json"),
+        champion_metadata_path=str(tmp_path / "missing_champ.json"),
+    )
+    rejected = wf.evaluate_and_promote(
+        candidate_model=object(),
+        candidate_metrics={"roc_auc": 0.71, "brier_score": 0.13},
+        fairness_audit={"SEX": {"disparate_impact_ratio": 0.91}},
+        model_version="v-test",
+        target_model_path=str(tmp_path / "model.pkl"),
+    )
+    assert rejected["approved"] is False
+    assert rejected["status"] == "REJECTED"
+    assert not os.path.exists(tmp_path / "model.pkl")
+
+    # Enforce quality gate raises ValueError on low DI
+    try:
+        GovernanceAuditor.enforce_quality_gate(0.78, {"SEX": {"disparate_impact_ratio": 0.65}})
+        assert False, "Expected ValueError"
+    except ValueError:
+        pass

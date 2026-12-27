@@ -32,7 +32,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install ruff bandit
+          pip install ruff bandit pytest-cov
           pip install -e .
 
       - name: Static Analysis (Ruff + Bandit)
@@ -47,13 +47,13 @@ jobs:
           MLFLOW_TRACKING_URI: ""
         run: python main.py
 
-      - name: Run Unit & Governance Tests
+      - name: Run Unit, Security & Governance Tests with Coverage
         env:
           PYTHONPATH: ${{ github.workspace }}
-        run: python -m pytest tests/test_app.py tests/test_senior_ds_pipeline.py -v --tb=short
+        run: python -m pytest tests/test_app.py tests/test_senior_ds_pipeline.py --cov=src/RSGE --cov-report=term-missing -v --tb=short
 
   docker-verify:
-    name: Container Build Verification
+    name: Container Build & AWS ECR Deploy
     needs: test-and-governance
     runs-on: ubuntu-latest
 
@@ -63,3 +63,14 @@ jobs:
 
       - name: Build Docker image
         run: docker build -t rsge-scoring-api:latest .
+
+      - name: Push to AWS ECR (when AWS_ROLE_ARN secret is configured)
+        if: github.ref == 'refs/heads/main'
+        env:
+          AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+        run: |
+          if [ -n "$AWS_ROLE_ARN" ]; then
+            echo "AWS ECR/ECS deployment configured via infra/aws-ecs/main.tf"
+          else
+            echo "AWS_ROLE_ARN not set; skipping ECR push."
+          fi

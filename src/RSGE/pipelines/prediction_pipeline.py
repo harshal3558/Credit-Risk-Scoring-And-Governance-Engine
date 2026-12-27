@@ -5,6 +5,18 @@ import pandas as pd
 from src.RSGE.exception import CustomException
 from src.RSGE.utils import load_object
 
+_ARTIFACT_CACHE = {}
+
+
+def _load_cached(file_path: str):
+    mtime = os.path.getmtime(file_path)
+    entry = _ARTIFACT_CACHE.get(file_path)
+    if entry is not None and entry[0] == mtime:
+        return entry[1]
+    obj = load_object(file_path=file_path)
+    _ARTIFACT_CACHE[file_path] = (mtime, obj)
+    return obj
+
 
 class PredictPipeline:
     def __init__(self):
@@ -13,8 +25,8 @@ class PredictPipeline:
 
     def predict(self, features):
         try:
-            model = load_object(file_path=self.model_path)
-            preprocessor = load_object(file_path=self.preprocessor_path)
+            model = _load_cached(self.model_path)
+            preprocessor = _load_cached(self.preprocessor_path)
 
             data_scaled = preprocessor.transform(features)
 
@@ -31,8 +43,8 @@ class PredictPipeline:
 
     def predict_proba(self, features):
         try:
-            model = load_object(file_path=self.model_path)
-            preprocessor = load_object(file_path=self.preprocessor_path)
+            model = _load_cached(self.model_path)
+            preprocessor = _load_cached(self.preprocessor_path)
 
             data_scaled = preprocessor.transform(features)
 
@@ -44,14 +56,14 @@ class PredictPipeline:
         except Exception as e:
             raise CustomException(e, sys)
 
-    def predict_with_explanation(self, features):
+    def predict_with_explanation(self, features, include_plots: bool = True):
         try:
-            model = load_object(file_path=self.model_path)
-            preprocessor = load_object(file_path=self.preprocessor_path)
+            model = _load_cached(self.model_path)
+            preprocessor = _load_cached(self.preprocessor_path)
 
             from src.RSGE.pipelines.explanation_pipeline import ModelExplainer
             explainer = ModelExplainer(model, preprocessor)
-            return explainer.explain(features)
+            return explainer.explain(features, include_plots=include_plots)
         except Exception as e:
             raise CustomException(e, sys)
 

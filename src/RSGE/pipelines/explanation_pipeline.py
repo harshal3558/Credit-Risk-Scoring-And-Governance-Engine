@@ -253,7 +253,7 @@ class ModelExplainer:
                 return "Absence of consecutive payment delays confirms stable account management."
             return f"{name} ({val_str}) acted as a protective factor (-{abs(impact):.2f} impact)."
 
-    def explain(self, raw_input_df):
+    def explain(self, raw_input_df, include_plots: bool = True):
         """
         Full prediction explainability routine:
         - Runs preprocessor & model
@@ -358,10 +358,10 @@ class ModelExplainer:
                     f"Minor risk indicators '{', '.join(pos_names) if pos_names else 'normal account fluctuations'}' remained well within healthy risk tolerance bounds."
                 )
 
-            # Generate Proof Plots
-            plot_impact = self._plot_feature_impact(positive_df, negative_df)
-            plot_gauge = self._plot_risk_gauge(prob_default, threshold)
-            plot_benchmark = self._plot_benchmark(raw_input_df, engineered_df)
+            # Generate Proof Plots (only for HTML portal, skipped for fast JSON API)
+            plot_impact = self._plot_feature_impact(positive_df, negative_df) if include_plots else None
+            plot_gauge = self._plot_risk_gauge(prob_default, threshold) if include_plots else None
+            plot_benchmark = self._plot_benchmark(raw_input_df, engineered_df) if include_plots else None
 
             verdict_text = "The cardholder is likely to DEFAULT." if is_default == 1 else "The cardholder is NOT likely to default."
 

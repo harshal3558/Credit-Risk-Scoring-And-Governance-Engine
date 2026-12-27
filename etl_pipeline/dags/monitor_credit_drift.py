@@ -1,7 +1,8 @@
 """
 Apache Airflow DAG for Scheduled 7-Day Credit Drift Monitoring (RSGE).
-Pulls recent scoring payloads & calibrated PD scores from PostgreSQL `prediction_audit`
-and compares them against `artifacts/train.csv` using PSI and KS-test.
+Pulls recent scoring payloads & calibrated PD scores from PostgreSQL `prediction_audit`,
+compares them against `artifacts/train.csv` using PSI and KS-test, and triggers
+`rsge_retraining_pipeline` automatically when drift breaches thresholds.
 """
 
 from datetime import timedelta
@@ -11,6 +12,8 @@ import os
 try:
     from airflow import DAG
     from airflow.decorators import task
+    from airflow.operators.empty import EmptyOperator
+    from airflow.operators.trigger_dagrun import TriggerDagRunOperator
     from airflow.utils.timezone import datetime as tz_datetime
     AIRFLOW_AVAILABLE = True
 except ImportError:
@@ -35,8 +38,8 @@ if AIRFLOW_AVAILABLE:
         tags=["rsge", "drift", "monitoring", "psi", "ks"],
     ) as dag:
 
-        @task()
-        def run_drift_audit():
+        @task.branch()
+        def evaluate_drift_and_route():
             detector = DriftDetector(
                 train_csv_path=os.getenv("TRAIN_BASELINE_PATH", os.path.join("artifacts", "train.csv")),
                 psi_threshold=float(os.getenv("DRIFT_PSI_THRESHOLD", "0.20")),
@@ -44,12 +47,20 @@ if AIRFLOW_AVAILABLE:
             )
             report = detector.run_7day_audit(days=7)
             if report.get("alert_triggered"):
-                raise RuntimeError(
+                logging.error(
                     "DRIFT ALERT TRIGGERED: PSI >= 0.20 or KS p-value < 0.01 detected. "
-                    "Queue retraining pipeline."
+                    "Routing to automated retraining DAG."
                 )
-            else:
-                logging.info("Drift audit completed: distributions within stability bounds.")
-            return report
+                return "trigger_retraining_dag"
+            logging.info("Drift audit completed: distributions within stability bounds.")
+            return "no_retraining_needed"
 
-        run_drift_audit()
+        trigger_retraining_dag = TriggerDagRunOperator(
+            task_id="trigger_retraining_dag",
+            trigger_dag_id="rsge_retraining_pipeline",
+            wait_for_completion=False,
+        )
+
+        no_retraining_needed = EmptyOperator(task_id="no_retraining_needed")
+
+        evaluate_drift_and_route() >> [trigger_retraining_dag, no_retraining_needed]

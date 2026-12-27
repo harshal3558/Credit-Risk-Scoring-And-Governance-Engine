@@ -76,6 +76,7 @@ from src.RSGE.exception import CustomException
 from src.RSGE.logger import logging
 from src.RSGE.utils import evaluate_models, save_object
 from src.RSGE.components.governance_auditor import GovernanceAuditor
+from src.RSGE.components.model_approval import ModelApprovalWorkflow
 
 # Optional MLflow / DagsHub
 try:
@@ -343,14 +344,16 @@ class ModelTrainer:
                 },
                 "Bagging Classifier": {"n_estimators": [50, 100]},
                 "Gradient Boosting": {
-                    "n_estimators": [100],
-                    "learning_rate": [0.08, 0.1],
-                    "max_depth": [4],
+                    "n_estimators": [100, 150],
+                    "learning_rate": [0.05, 0.08],
+                    "max_depth": [3, 4],
+                    "subsample": [0.85],
                 },
                 "Hist Gradient Boosting": {
-                    "max_iter": [100, 200],
-                    "learning_rate": [0.05, 0.1],
+                    "max_iter": [150, 200],
+                    "learning_rate": [0.05, 0.08],
                     "max_depth": [4, 6],
+                    "l2_regularization": [0.1, 1.0],
                 },
                 "AdaBoost": {"n_estimators": [50, 100], "learning_rate": [0.5, 1.0]},
                 "Linear SVM": {"estimator__C": [0.1, 1.0]},
@@ -390,15 +393,24 @@ class ModelTrainer:
             if best_val_score < 0.60:
                 raise CustomException("No model achieved acceptable ROC-AUC (threshold: 0.60).", sys)
 
-            # ── Probability Calibration (on Validation Split) ─────────────────
-            calibrated_model, brier_before, brier_after = self._calibrate_model(
-                best_model, X_val, y_val
+            # ── Disjoint Validation Halves (Zero Calibration/Threshold Leakage) ──
+            X_val_cal, X_val_thresh, y_val_cal, y_val_thresh = train_test_split(
+                X_val,
+                y_val,
+                test_size=0.50,
+                stratify=y_val,
+                random_state=42,
             )
 
-            # ── Business-Cost Threshold Optimization (on Validation Split) ────
+            # ── Probability Calibration (on Val-Cal Split) ────────────────────
+            calibrated_model, brier_before, brier_after = self._calibrate_model(
+                best_model, X_val_cal, y_val_cal
+            )
+
+            # ── Business-Cost Threshold Optimization (on Disjoint Val-Thresh Split) ──
             if hasattr(calibrated_model, "predict_proba"):
-                y_val_probs = calibrated_model.predict_proba(X_val)[:, 1]
-                best_thresh, val_cost, val_f1 = self._optimize_threshold(y_val, y_val_probs)
+                y_val_probs = calibrated_model.predict_proba(X_val_thresh)[:, 1]
+                best_thresh, val_cost, val_f1 = self._optimize_threshold(y_val_thresh, y_val_probs)
             else:
                 best_thresh, val_cost, val_f1 = 0.50, 0.0, 0.0
 
@@ -434,13 +446,27 @@ class ModelTrainer:
                 f"Cost Savings vs 0.50={cost_savings_pct:.1f}%"
             )
 
-            # ── Fairness, Explainability & Governance Report ──────────────────
+            # ── Fairness, Explainability, Approval & Governance Report ─────────
             auditor = GovernanceAuditor(
                 governance_report_path=self.model_trainer_config.governance_report_path
             )
-            fairness_audit = auditor.audit_fairness(y_test, final_preds)
+            fairness_audit = auditor.audit_fairness(y_test, final_preds, y_prob=y_test_probs)
             explainer = auditor.build_and_save_explainer(best_model)
             model_version = os.getenv("MODEL_VERSION", "v1.0.0")
+
+            # Save candidate calibrated artifact and run Champion/Challenger approval gate
+            save_object(
+                file_path=os.path.join("artifacts", "calibrated_model.pkl"),
+                obj=calibrated_model,
+            )
+            approval = ModelApprovalWorkflow().evaluate_and_promote(
+                candidate_model=calibrated_model,
+                candidate_metrics=test_metrics,
+                fairness_audit=fairness_audit,
+                model_version=model_version,
+                target_model_path=self.model_trainer_config.trained_model_file_path,
+            )
+
             auditor.save_reports(
                 best_model_name=best_model_name,
                 model_version=model_version,
@@ -457,16 +483,8 @@ class ModelTrainer:
                 fairness_audit=fairness_audit,
             )
 
-            # ── Save Best Calibrated Model ────────────────────────────────────
-            save_object(
-                file_path=self.model_trainer_config.trained_model_file_path,
-                obj=calibrated_model,
-            )
-            save_object(
-                file_path=os.path.join("artifacts", "calibrated_model.pkl"),
-                obj=calibrated_model,
-            )
-            logging.info(f"Model saved -> {self.model_trainer_config.trained_model_file_path}")
+            if not approval["approved"]:
+                raise ValueError(f"Model approval workflow rejected {model_version}: {approval['rejection_reasons']}")
 
             auditor.enforce_quality_gate(
                 roc_auc=float(test_metrics.get("roc_auc", 0.0)),
